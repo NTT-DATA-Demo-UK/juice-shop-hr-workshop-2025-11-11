@@ -6,6 +6,8 @@
 import fs from 'node:fs'
 import { Readable } from 'node:stream'
 import { finished } from 'node:stream/promises'
+// Import URL parser for SSRF validation
+// The global URL class is available in Node.js >= v10.0.0, so no special import needed
 import { type Request, type Response, type NextFunction } from 'express'
 
 import * as security from '../lib/insecurity'
@@ -17,6 +19,23 @@ export function profileImageUrlUpload () {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (req.body.imageUrl !== undefined) {
       const url = req.body.imageUrl
+      // SSRF mitigation: Only allow image URLs from trusted domains
+      const allowedHostnames = [
+        'images.example.com',
+        'cdn.example.com'
+      ]
+      let hostname
+      try {
+        const parsed = new URL(url)
+        hostname = parsed.hostname
+      } catch (e) {
+        next(new Error('Malformed image URL'))
+        return
+      }
+      if (!allowedHostnames.includes(hostname)) {
+        next(new Error('Image URL host not allowed'))
+        return
+      }
       if (url.match(/(.)*solve\/challenges\/server-side(.)*/) !== null) req.app.locals.abused_ssrf_bug = true
       const loggedInUser = security.authenticatedUsers.get(req.cookies.token)
       if (loggedInUser) {
